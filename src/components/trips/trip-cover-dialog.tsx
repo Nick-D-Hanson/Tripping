@@ -37,7 +37,23 @@ async function resizePhoto(file: File) {
   } finally { bitmap.close(); }
 }
 
-export function TripCoverDialog({ trip }: { trip: TripCover & { id: string; name: string } }) {
+function versionedPhoto(endpoint: string, version: Date | string) {
+  return endpoint + (endpoint.includes("?") ? "&" : "?") + "v=" + encodeURIComponent(new Date(version).toISOString());
+}
+
+export function ItemPhoto({ tripId, kind, id, name, photo, canEdit }: {
+  tripId: string; kind: "idea" | "activity" | "lodging" | "food"; id: string; name: string; photo?: TripCover; canEdit: boolean;
+}) {
+  const endpoint = `/api/trips/${tripId}/cover?kind=${kind}&item=${id}`;
+  return <>
+    {photo?.coverVersion ? <div role="img" aria-label={`Photo for ${name}`} className="relative mt-2 h-40 overflow-hidden rounded-lg sm:h-48">
+      <div className="absolute inset-0" style={coverStyle(versionedPhoto(endpoint, photo.coverVersion), photo.coverX ?? 50, photo.coverY ?? 50, photo.coverZoom ?? 1)} />
+    </div> : null}
+    {canEdit ? <TripCoverDialog trip={{ ...photo, id, name }} endpoint={endpoint} title={kind === "idea" ? "Idea photo" : "Itinerary photo"} /> : null}
+  </>;
+}
+
+export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`, title = "Trip background photo" }: { trip: TripCover & { id: string; name: string }; endpoint?: string; title?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [image, setImage] = useState<string | null>(null);
@@ -51,16 +67,16 @@ export function TripCoverDialog({ trip }: { trip: TripCover & { id: string; name
   const dimensions = useRef({ width: 0, height: 0 });
   const dragDepth = useRef(0);
   const drag = useRef<{ pointer: number; left: number; top: number; x: number; y: number; overflowX: number; overflowY: number } | null>(null);
-  const preview = image ?? (trip.coverVersion ? coverUrl(trip.id, trip.coverVersion) : null);
+  const preview = image ?? (trip.coverVersion ? versionedPhoto(endpoint, trip.coverVersion) : null);
 
   useEffect(() => {
     dimensions.current = { width: 0, height: 0 };
-    if (!preview) return;
+    if (!open || !preview) return;
     const photo = new Image();
     photo.onload = () => { dimensions.current = { width: photo.naturalWidth, height: photo.naturalHeight }; };
     photo.src = preview;
     return () => { photo.onload = null; };
-  }, [preview]);
+  }, [open, preview]);
 
   async function choosePhoto(file: File) {
     if (busy) return;
@@ -80,7 +96,7 @@ export function TripCoverDialog({ trip }: { trip: TripCover & { id: string; name
         const buffer = new Uint8Array(await response.arrayBuffer());
         data = `data:image/jpeg;base64,${btoa(Array.from(buffer, (byte) => String.fromCharCode(byte)).join(""))}`;
       }
-      const response = await fetch(`/api/trips/${trip.id}/cover`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: remove ? null : data, x, y, zoom }) });
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: remove ? null : data, x, y, zoom }) });
       if (!response.ok) throw new Error((await response.json()).error || "Unable to save the photo.");
       router.refresh(); setOpen(false);
     } catch (error) { setError(error instanceof Error ? error.message : "Unable to save the photo."); }
@@ -94,7 +110,7 @@ export function TripCoverDialog({ trip }: { trip: TripCover & { id: string; name
   }}>
     <DialogTrigger asChild><Button variant="ghost" size="sm" className="min-h-11"><ImagePlus className="size-4" />{trip.coverVersion ? "Edit photo" : "Add photo"}</Button></DialogTrigger>
     <DialogContent>
-      <DialogHeader><DialogTitle>Trip background photo</DialogTitle><DialogDescription>Choose a photo for {trip.name}, then adjust its framing. Your photo is shared with trip members.</DialogDescription></DialogHeader>
+      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Choose a photo for {trip.name}, then adjust its framing. Your photo is shared with trip members.</DialogDescription></DialogHeader>
       <div className={`relative rounded-lg border-2 border-dashed p-1 transition-colors ${dragOver ? "border-primary bg-primary/10" : "border-border"}`}
         onDragEnter={(event) => { event.preventDefault(); if (!busy) { dragDepth.current += 1; setDragOver(true); } }}
         onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? "none" : "copy"; }}

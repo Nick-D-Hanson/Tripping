@@ -180,6 +180,20 @@ export const tripLinks = pgTable("trip_links", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const itemPhotos = pgTable("item_photos", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  tripId: uuid("trip_id").notNull().references(() => trips.id, { onDelete: "cascade" }),
+  idea: uuid("idea_id").unique().references(() => ideaBucketItems.id, { onDelete: "cascade" }),
+  activity: uuid("activity_id").unique().references(() => activities.id, { onDelete: "cascade" }),
+  lodging: uuid("lodging_id").unique().references(() => lodging.id, { onDelete: "cascade" }),
+  food: uuid("food_id").unique().references(() => food.id, { onDelete: "cascade" }),
+  image: text("image").notNull(),
+  x: doublePrecision("x").notNull(),
+  y: doublePrecision("y").notNull(),
+  zoom: doublePrecision("zoom").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("item_photos_trip_idx").on(table.tripId), check("one_photo_owner", sql`num_nonnulls(${table.idea}, ${table.activity}, ${table.lodging}, ${table.food}) = 1`)]);
+
 export const tripItemVotes = pgTable("trip_item_votes", {
   id: uuid("id").primaryKey().defaultRandom(),
   tripId: uuid("trip_id").notNull().references(() => trips.id, { onDelete: "cascade" }),

@@ -107,6 +107,7 @@
       "tag": "0015_trip_item_votes",
       "breakpoints": true
     },
-    { "idx": 15, "version": "7", "when": 1793836800000, "tag": "0016_trip_covers", "breakpoints": true }
+    { "idx": 15, "version": "7", "when": 1793836800000, "tag": "0016_trip_covers", "breakpoints": true },
+    { "idx": 16, "version": "7", "when": 1797120000000, "tag": "0017_item_photos", "breakpoints": true }
   ]
 }

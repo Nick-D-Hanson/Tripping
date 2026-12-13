@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { AddItineraryItemDialog } from "@/components/trips/add-itinerary-item-dialog";
 import { DeleteButton } from "@/components/trips/delete-button";
 import { ExternalLinkButton } from "@/components/trips/external-link-button";
+import { ItemPhoto, type TripCover } from "@/components/trips/trip-cover-dialog";
 import { ItemVoteControl } from "@/components/trips/item-vote-control";
 import { ActivityDialog, FoodDialog, LodgingDialog, SegmentDialog } from "@/components/trips/item-dialogs";
 import { PlannerDragHandle, plannerDayDropId, plannerDayPanelDropId, plannerIdeaBucketDropId, usePlannerDragEnabled } from "@/components/trips/trip-planner-dnd";
@@ -42,6 +43,7 @@ export type TimelineProps = {
     startDatetime: Date;
     endDatetime: Date | null;
     notes: string | null;
+    photo?: TripCover;
     votes: ItemVoteSummary;
   }>;
   stays: Array<{
@@ -55,6 +57,7 @@ export type TimelineProps = {
     checkIn: Date;
     checkOut: Date | null;
     notes: string | null;
+    photo?: TripCover;
     votes: ItemVoteSummary;
   }>;
   activities: Array<{
@@ -68,6 +71,7 @@ export type TimelineProps = {
     datetime: Date;
     includeInRoute: boolean;
     notes: string | null;
+    photo?: TripCover;
     votes: ItemVoteSummary;
   }>;
   food: Array<{
@@ -81,6 +85,7 @@ export type TimelineProps = {
     datetime: Date;
     category: string;
     notes: string | null;
+    photo?: TripCover;
     votes: ItemVoteSummary;
   }>;
 };
@@ -94,6 +99,7 @@ type TimelineItem = {
   title: string;
   url: string | null;
   notes: string | null;
+  photo?: TripCover;
   votes: ItemVoteSummary;
   route?: boolean;
   raw: TimelineProps["segments"][number] | TimelineProps["stays"][number] | TimelineProps["activities"][number] | TimelineProps["food"][number];
@@ -179,6 +185,7 @@ export function Timeline({
       sourceId: item.id,
       when: dateValue(item.checkIn),
       type: "lodging" as const,
+      photo: item.photo,
       kindLabel: "Lodging",
       title: item.title || item.name,
       url: item.url,
@@ -191,6 +198,7 @@ export function Timeline({
       sourceId: item.id,
       when: dateValue(item.datetime),
       type: "activity" as const,
+      photo: item.photo,
       kindLabel: "Activity",
       title: item.title || item.name,
       url: item.url,
@@ -204,6 +212,7 @@ export function Timeline({
       sourceId: item.id,
       when: dateValue(item.datetime),
       type: "food" as const,
+      photo: item.photo,
       kindLabel: item.category === "coffee" ? "Coffee" : "Meal",
       title: item.title || item.name,
       url: item.url,
@@ -389,6 +398,7 @@ function TimelineItemRow({ item, tripId, canEdit, selected, last, onSelect }: { 
           {item.notes ? <span className="line-clamp-1 text-[11px] text-muted-foreground">{item.notes}</span> : null}
         </div>
 
+        {item.type !== "travel" ? <ItemPhoto tripId={tripId} kind={item.type} id={item.sourceId} name={item.title} photo={item.photo} canEdit={canEdit} /> : null}
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2" onClick={(event) => event.stopPropagation()}>
           <ItemVoteControl key={`${item.votes.up}:${item.votes.down}:${item.votes.current}`} tripId={tripId} itemType={item.type} itemId={item.sourceId} label={item.title} votes={item.votes} />
           {canEdit ? (

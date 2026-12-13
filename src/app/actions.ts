@@ -6,7 +6,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { activities, food, ideaBucketItems, lodging, packingItems, travelSegments, tripItemVotes, tripLinks, tripMembers, trips, type TripItemVoteType } from "@/db/schema";
+import { activities, food, ideaBucketItems, itemPhotos, lodging, packingItems, travelSegments, tripItemVotes, tripLinks, tripMembers, trips, type TripItemVoteType } from "@/db/schema";
 import { recordAuditEvent } from "@/lib/audit";
 import { requireUser } from "@/lib/auth/server";
 import { tripCoreTag, tripIdeasTag, tripItineraryTag, tripLinksTag, tripPackingTag } from "@/lib/cache-tags";
@@ -204,6 +204,13 @@ async function voteTargetExists(tripId: string, itemType: TripItemVoteType, item
     .limit(1);
 
   return rows.length > 0;
+}
+
+type PhotoKind = "idea" | "activity" | "lodging" | "food";
+
+function transferPhoto(tripId: string, from: PhotoKind, sourceId: string, to: PhotoKind, targetId: string) {
+  return getDb().update(itemPhotos).set({ [from]: null, [to]: targetId, updatedAt: new Date() })
+    .where(and(eq(itemPhotos.tripId, tripId), eq(itemPhotos[from], sourceId)));
 }
 
 function transferVotes(
@@ -725,6 +732,7 @@ export async function saveLodging(tripId: string, lodgingId: string | null, form
 
       if (convertedIdeaId && savedLodgingId) {
         await transferVotes(tripId, "idea", convertedIdeaId, "lodging", savedLodgingId);
+        await transferPhoto(tripId, "idea", convertedIdeaId, "lodging", savedLodgingId);
         await getDb().delete(ideaBucketItems).where(and(eq(ideaBucketItems.id, convertedIdeaId), eq(ideaBucketItems.tripId, tripId)));
       }
 
@@ -944,6 +952,7 @@ export async function moveTripPlannerItem(
       if (!idea) throw new Error("That idea is no longer available.");
       const datetime = dateAtLocalTime(target.day, 8, 0, target.targetOffsetMinutes);
       const targetId = crypto.randomUUID();
+      const movePhoto = transferPhoto(tripId, "idea", item.id, idea.kind === "housing" ? "lodging" : idea.kind, targetId);
       const removeIdea = db.delete(ideaBucketItems).where(and(eq(ideaBucketItems.id, item.id), eq(ideaBucketItems.tripId, tripId)));
       const moveVotes = db.update(tripItemVotes).set({
         itemType: idea.kind === "housing" ? "lodging" : idea.kind,
@@ -966,6 +975,7 @@ export async function moveTripPlannerItem(
             checkIn: datetime,
           }),
           moveVotes,
+          movePhoto,
           removeIdea,
         ]);
       } else if (idea.kind === "activity") {
@@ -983,6 +993,7 @@ export async function moveTripPlannerItem(
             datetime,
           }),
           moveVotes,
+          movePhoto,
           removeIdea,
         ]);
       } else {
@@ -1000,6 +1011,7 @@ export async function moveTripPlannerItem(
             datetime,
           }),
           moveVotes,
+          movePhoto,
           removeIdea,
         ]);
       }
@@ -1025,6 +1037,7 @@ export async function moveTripPlannerItem(
           notes: record.notes,
           createdByUserId: user.id,
         }),
+        transferPhoto(tripId, item.kind, item.id, "idea", ideaId),
         db.update(tripItemVotes).set({ itemType: "idea", itemId: ideaId, updatedAt: new Date() }).where(and(
           eq(tripItemVotes.tripId, tripId),
           eq(tripItemVotes.itemType, item.kind),
@@ -1101,6 +1114,7 @@ export async function saveActivity(tripId: string, activityId: string | null, fo
 
       if (convertedIdeaId && savedActivityId) {
         await transferVotes(tripId, "idea", convertedIdeaId, "activity", savedActivityId);
+        await transferPhoto(tripId, "idea", convertedIdeaId, "activity", savedActivityId);
         await getDb().delete(ideaBucketItems).where(and(eq(ideaBucketItems.id, convertedIdeaId), eq(ideaBucketItems.tripId, tripId)));
       }
 
@@ -1207,6 +1221,7 @@ export async function saveFood(tripId: string, foodId: string | null, formData: 
 
       if (convertedIdeaId && savedFoodId) {
         await transferVotes(tripId, "idea", convertedIdeaId, "food", savedFoodId);
+        await transferPhoto(tripId, "idea", convertedIdeaId, "food", savedFoodId);
         await getDb().delete(ideaBucketItems).where(and(eq(ideaBucketItems.id, convertedIdeaId), eq(ideaBucketItems.tripId, tripId)));
       }
 

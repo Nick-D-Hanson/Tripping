@@ -4,6 +4,7 @@ import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { Activity, Home, MapPin, Sparkles, UtensilsCrossed } from "lucide-react";
 import { DeleteButton } from "@/components/trips/delete-button";
 import { ExternalLinkButton } from "@/components/trips/external-link-button";
+import { ItemPhoto, type TripCover } from "@/components/trips/trip-cover-dialog";
 import { ItemVoteControl } from "@/components/trips/item-vote-control";
 import { ActivityDialog, FoodDialog, IdeaBucketItemDialog, LodgingDialog } from "@/components/trips/item-dialogs";
 import { PlannerDragHandle, plannerIdeaBucketDropId, usePlannerDragEnabled } from "@/components/trips/trip-planner-dnd";
@@ -24,6 +25,7 @@ export type IdeaBucketItem = {
   notes: string | null;
   createdAt: Date;
   creatorInitials: string;
+  photo?: TripCover;
   votes: ItemVoteSummary;
 };
 
@@ -83,6 +85,7 @@ function DraggableIdeaCard({ tripId, canEdit, item }: { tripId: string; canEdit:
             <MapPin className="mt-0.5 size-3.5 shrink-0" />
             <span>{item.address || item.locationName || "No location yet"}</span>
           </p>
+          <ItemPhoto tripId={tripId} kind="idea" id={item.id} name={item.description} photo={item.photo} canEdit={canEdit} />
           {item.notes ? <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{item.notes}</p> : null}
           <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t pt-2">
             <ItemVoteControl key={`${item.votes.up}:${item.votes.down}:${item.votes.current}`} tripId={tripId} itemType="idea" itemId={item.id} label={item.description} votes={item.votes} />

@@ -9,7 +9,7 @@ import { tripCoreTag, tripIdeasTag, tripItineraryTag, tripLinksTag, tripPackingT
 import { claimEmailInvites, getTripRole, userCanOpenTrip } from "@/lib/permissions";
 import { initialsFromValue } from "@/lib/utils";
 import type { ItemVoteSummary } from "@/lib/votes";
-import { tripCovers } from "@/db/schema";
+import { itemPhotos, tripCovers } from "@/db/schema";
 
 export async function getDashboardTrips() {
   const user = await requireUser();
@@ -151,7 +151,7 @@ function summarizeVotes(
 }
 
 export async function getTripPageData(tripId: string) {
-  const [{ user, role }, trip, { segments, stays, activities: acts, food: foodItems }, members, packing, ideas, links, votes] = await Promise.all([
+  const [{ user, role }, trip, { segments, stays, activities: acts, food: foodItems }, members, packing, ideas, links, votes, photos] = await Promise.all([
     getTripAccessContext(tripId),
     getTripCoreRecord(tripId),
     getTripItineraryData(tripId),
@@ -160,8 +160,14 @@ export async function getTripPageData(tripId: string) {
     getTripIdeaBucketItems(tripId),
     getTripLinks(tripId),
     getTripItemVotes(tripId),
+    getDb().select({
+      idea: itemPhotos.idea, activity: itemPhotos.activity, food: itemPhotos.food, lodging: itemPhotos.lodging,
+      coverVersion: itemPhotos.updatedAt, coverX: itemPhotos.x, coverY: itemPhotos.y, coverZoom: itemPhotos.zoom,
+    }).from(itemPhotos).where(eq(itemPhotos.tripId, tripId)),
   ]);
 
+  const photoByItem = new Map(photos.map(({ idea, activity, food, lodging, ...photo }) =>
+    [idea ? `idea:${idea}` : activity ? `activity:${activity}` : food ? `food:${food}` : `lodging:${lodging}`, photo]));
   const voteSummary = summarizeVotes(votes, user.id);
 
   const memberEmailByUserId = new Map(
@@ -196,6 +202,7 @@ export async function getTripPageData(tripId: string) {
     return {
       ...item,
       creatorInitials: initialsFromValue(creatorDisplay),
+      photo: photoByItem.get(`idea:${item.id}`),
       votes: voteSummary("idea", item.id),
     };
   });
@@ -214,9 +221,9 @@ export async function getTripPageData(tripId: string) {
   return {
     trip,
     segments: segments.map((item) => ({ ...item, votes: voteSummary("travel", item.id) })),
-    stays: stays.map((item) => ({ ...item, votes: voteSummary("lodging", item.id) })),
-    activities: acts.map((item) => ({ ...item, votes: voteSummary("activity", item.id) })),
-    food: foodItems.map((item) => ({ ...item, votes: voteSummary("food", item.id) })),
+    stays: stays.map((item) => ({ ...item, photo: photoByItem.get(`lodging:${item.id}`), votes: voteSummary("lodging", item.id) })),
+    activities: acts.map((item) => ({ ...item, photo: photoByItem.get(`activity:${item.id}`), votes: voteSummary("activity", item.id) })),
+    food: foodItems.map((item) => ({ ...item, photo: photoByItem.get(`food:${item.id}`), votes: voteSummary("food", item.id) })),
     members,
     role,
     user,
