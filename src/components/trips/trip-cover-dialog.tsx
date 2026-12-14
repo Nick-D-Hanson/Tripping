@@ -1,6 +1,7 @@
 "use client";
 
-import { ImagePlus, Move, Upload } from "lucide-react";
+import { ImageIcon, ImagePlus, Move, Upload } from "lucide-react";
+import PhotoImage from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -20,18 +21,20 @@ async function resizePhoto(file: File) {
   if (!file.type.startsWith("image/") || file.size > 20 * 1024 * 1024) throw new Error("Choose an image smaller than 20 MB.");
   const bitmap = await createImageBitmap(file);
   try {
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Unable to prepare this photo.");
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.85, 0.7, 0.5, 0.35]) {
-      const image = canvas.toDataURL("image/jpeg", quality);
-      if (image.length <= 700_000) return image;
+    for (const longestEdge of [1600, 1200, 800]) {
+      const scale = Math.min(1, longestEdge / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.85, 0.7, 0.5, 0.35]) {
+        const image = canvas.toDataURL("image/jpeg", quality);
+        if (image.length <= 700_000) return image;
+      }
     }
     throw new Error("This photo is too detailed. Choose a smaller image.");
   } finally { bitmap.close(); }
@@ -45,17 +48,20 @@ export function ItemPhoto({ tripId, kind, id, name, photo, canEdit }: {
   tripId: string; kind: "idea" | "activity" | "lodging" | "food"; id: string; name: string; photo?: TripCover; canEdit: boolean;
 }) {
   const endpoint = `/api/trips/${tripId}/cover?kind=${kind}&item=${id}`;
-  return <>
-    {photo?.coverVersion ? <div role="img" aria-label={`Photo for ${name}`} className="relative mt-2 h-40 overflow-hidden rounded-lg sm:h-48">
-      <div className="absolute inset-0" style={coverStyle(versionedPhoto(endpoint, photo.coverVersion), photo.coverX ?? 50, photo.coverY ?? 50, photo.coverZoom ?? 1)} />
-    </div> : null}
-    {canEdit ? <TripCoverDialog trip={{ ...photo, id, name }} endpoint={endpoint} title={kind === "idea" ? "Idea photo" : "Itinerary photo"} /> : null}
-  </>;
+  if (!photo?.coverVersion && !canEdit) return null;
+  return <PhotoDialog trip={{ ...photo, id, name }} endpoint={endpoint} isItem canEdit={canEdit} />;
 }
 
-export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`, title = "Trip background photo" }: { trip: TripCover & { id: string; name: string }; endpoint?: string; title?: string }) {
+type PhotoSubject = TripCover & { id: string; name: string };
+export function TripCoverDialog({ trip }: { trip: PhotoSubject }) {
+  return <PhotoDialog trip={trip} endpoint={`/api/trips/${trip.id}/cover`} canEdit />;
+}
+
+function PhotoDialog({ trip, endpoint, isItem = false, canEdit }: { trip: PhotoSubject; endpoint: string; isItem?: boolean; canEdit: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const viewing = isItem && !editing && !!trip.coverVersion;
   const [image, setImage] = useState<string | null>(null);
   const [x, setX] = useState(50);
   const [y, setY] = useState(50);
@@ -71,12 +77,12 @@ export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`
 
   useEffect(() => {
     dimensions.current = { width: 0, height: 0 };
-    if (!open || !preview) return;
+    if (isItem || !open || !preview) return;
     const photo = new Image();
     photo.onload = () => { dimensions.current = { width: photo.naturalWidth, height: photo.naturalHeight }; };
     photo.src = preview;
     return () => { photo.onload = null; };
-  }, [open, preview]);
+  }, [isItem, open, preview]);
 
   async function choosePhoto(file: File) {
     if (busy) return;
@@ -106,11 +112,17 @@ export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`
   return <Dialog open={open} onOpenChange={(value) => {
     if (busy) return;
     setOpen(value);
-    if (value) { setImage(null); setX(trip.coverX ?? 50); setY(trip.coverY ?? 50); setZoom(trip.coverZoom ?? 1); setError(null); setDragOver(false); dragDepth.current = 0; }
+    if (value) { setEditing(false); setImage(null); setX(trip.coverX ?? 50); setY(trip.coverY ?? 50); setZoom(trip.coverZoom ?? 1); setError(null); setDragOver(false); dragDepth.current = 0; }
   }}>
-    <DialogTrigger asChild><Button variant="ghost" size="sm" className="min-h-11"><ImagePlus className="size-4" />{trip.coverVersion ? "Edit photo" : "Add photo"}</Button></DialogTrigger>
-    <DialogContent>
-      <DialogHeader><DialogTitle>{title}</DialogTitle><DialogDescription>Choose a photo for {trip.name}, then adjust its framing. Your photo is shared with trip members.</DialogDescription></DialogHeader>
+    <DialogTrigger asChild><Button variant="ghost" size="sm" className="min-h-11">{isItem && trip.coverVersion ? <ImageIcon className="size-4" /> : <ImagePlus className="size-4" />}{trip.coverVersion ? isItem ? "View photo" : "Edit photo" : "Add photo"}</Button></DialogTrigger>
+    <DialogContent className={isItem ? "max-h-[96dvh] max-w-5xl [&>button:last-child]:size-11 [&>button:last-child]:grid [&>button:last-child]:place-items-center" : undefined}>
+      <DialogHeader className="pr-12"><DialogTitle>{isItem ? trip.name : "Trip background photo"}</DialogTitle><DialogDescription>{isItem ? viewing ? "Shared trip photo" : "Choose or drop a photo. The whole image will be visible to trip members." : `Choose a photo for ${trip.name}, then adjust its framing. Your photo is shared with trip members.`}</DialogDescription></DialogHeader>
+      {viewing && preview ? <>
+        <div className="relative h-[min(70dvh,52rem)] rounded-lg bg-muted">
+          <PhotoImage src={preview} alt={`Photo for ${trip.name}`} fill unoptimized className="object-contain" />
+        </div>
+        {canEdit ? <Button variant="secondary" className="justify-self-end" onClick={() => setEditing(true)}>Edit photo</Button> : null}
+      </> : <>
       <div className={`relative rounded-lg border-2 border-dashed p-1 transition-colors ${dragOver ? "border-primary bg-primary/10" : "border-border"}`}
         onDragEnter={(event) => { event.preventDefault(); if (!busy) { dragDepth.current += 1; setDragOver(true); } }}
         onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = busy ? "none" : "copy"; }}
@@ -121,7 +133,9 @@ export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`
           if (event.dataTransfer.files.length !== 1) { setError("Drop one image at a time."); return; }
           void choosePhoto(event.dataTransfer.files[0]);
         }}>
-        <div className={`relative h-40 overflow-hidden rounded-md bg-muted sm:h-48 ${preview && !busy ? dragging ? "cursor-grabbing" : "cursor-grab" : ""}`}
+        {isItem ? <div className="relative flex h-[min(48dvh,32rem)] items-center justify-center rounded-md bg-muted">
+          {preview ? <PhotoImage src={preview} alt={`Photo preview for ${trip.name}`} fill unoptimized className="object-contain" /> : <label htmlFor={`photo-${trip.id}`} className="flex h-full w-full cursor-pointer flex-col items-center justify-center gap-3 text-sm text-muted-foreground"><Upload />Drop an image here or choose a photo</label>}
+        </div> : <div className={`relative h-40 overflow-hidden rounded-md bg-muted sm:h-48 ${preview && !busy ? dragging ? "cursor-grabbing" : "cursor-grab" : ""}`}
           role="group" tabIndex={preview ? 0 : undefined} aria-label="Trip photo framing" aria-describedby={`framing-help-${trip.id}`}
           style={{ touchAction: preview ? "none" : "auto" }}
           onKeyDown={(event) => {
@@ -156,25 +170,26 @@ export function TripCoverDialog({ trip, endpoint = `/api/trips/${trip.id}/cover`
             {dragging ? <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <span key={i} className="border border-white/30" />)}</div> : null}
             <span className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full bg-black/60 px-3 py-2 text-xs text-white"><Move className="size-3.5" />Drag photo to reposition</span>
           </> : <label htmlFor={`photo-${trip.id}`} className="flex h-full cursor-pointer flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted-foreground"><Upload className="size-7" /><span>Drop an image here or choose a photo</span></label>}
-        </div>
+        </div>}
         {dragOver ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-background/90 text-sm font-semibold text-primary">Drop to use this photo</div> : null}
       </div>
-      <p id={`framing-help-${trip.id}`} className="text-xs text-muted-foreground">Drag with your mouse or finger to frame your photo. Use the arrow keys for precise adjustments, or zoom in to crop closer.</p>
+      {!isItem && <p id={`framing-help-${trip.id}`} className="text-xs text-muted-foreground">Drag with your mouse or finger to frame your photo. Use the arrow keys for precise adjustments, or zoom in to crop closer.</p>}
       <div className="grid gap-2"><Label htmlFor={`photo-${trip.id}`}>Photo (up to 20 MB)</Label><Input id={`photo-${trip.id}`} type="file" accept="image/jpeg,image/png,image/webp,image/avif" disabled={busy} onChange={async (event) => {
         const file = event.target.files?.[0]; if (!file) return;
         event.target.value = "";
         await choosePhoto(file);
       }} /></div>
-      {[{ label: "Zoom", value: zoom, set: setZoom, min: 1, max: 3, step: 0.05 }].map((control) => <div key={control.label} className="grid gap-2">
+      {!isItem && <>{[{ label: "Zoom", value: zoom, set: setZoom, min: 1, max: 3, step: 0.05 }].map((control) => <div key={control.label} className="grid gap-2">
         <Label htmlFor={`${trip.id}-${control.label}`}>{control.label}</Label>
         <input id={`${trip.id}-${control.label}`} type="range" className="min-h-11 w-full accent-primary" min={control.min} max={control.max} step={control.step} value={control.value} disabled={busy || !preview} onChange={(event) => control.set(Number(event.target.value))} />
       </div>)}
-      <Button variant="secondary" disabled={busy || !preview} onClick={() => { setX(50); setY(50); setZoom(1); }}>Reset framing</Button>
+      <Button variant="secondary" disabled={busy || !preview} onClick={() => { setX(50); setY(50); setZoom(1); }}>Reset framing</Button></>}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-between gap-3">
         {trip.coverVersion ? <Button variant="ghost" disabled={busy} onClick={() => void save(true)}>Remove photo</Button> : <span />}
-        <Button disabled={busy || !preview} onClick={() => void save()}>{busy ? "Preparing photo…" : "Save photo"}</Button>
+        <Button disabled={busy || !(isItem ? image : preview)} onClick={() => void save()}>{busy ? "Preparing photo…" : "Save photo"}</Button>
       </div>
+      </>}
     </DialogContent>
   </Dialog>;
 }
